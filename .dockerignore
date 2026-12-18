@@ -1,5 +1,25 @@
-node_modules
+# VCS · 비밀 · 로컬 환경
+.git
+.github
+.gitignore
+.env
+.env.*
+**/.venv
+**/node_modules
 **/__pycache__
 **/.pytest_cache
-backend/.venv
 backend/src/static
+
+# 테스트 · 문서 파일 (이미지에 넣지 않음)
+backend/spec
+backend/pytest.ini
+**/*.md
+**/*.pdf
+LICENSE
+scripts
+*.exe
+
+# 배포 매니페스트 · compose (빌드에 불필요)
+*.yaml
+*.yml
+!client/**/*.yaml

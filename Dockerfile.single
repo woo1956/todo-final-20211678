@@ -1,0 +1,13 @@
+# 비교용 단일 단계 Dockerfile (python:3.14 기반) — 빌드 도구 · node · npm 캐시가 최종 이미지에 그대로 남는다
+FROM python:3.14
+WORKDIR /usr/local/app
+RUN apt-get update && apt-get install -y nodejs npm && rm -rf /var/lib/apt/lists/*
+COPY client ./client
+COPY .npmrc ./client/.npmrc
+RUN cd client && npm ci && npx tsc -b && npx vite build
+COPY backend/requirements.txt ./
+RUN pip install -r requirements.txt
+COPY backend/src ./src
+RUN cp -r client/dist ./src/static
+EXPOSE 3000
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "3000"]

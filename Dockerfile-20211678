@@ -1,0 +1,49 @@
+# syntax=docker/dockerfile:1
+###################################################
+# Dockerfile-20211678 — 하드닝된 다단계(Multi-stage) 빌드 (backend + React 정적 파일)
+#   stage 1 client-build : node:22-slim 에서 React 빌드 (npm · tsc · vite 는 이 단계에만 존재)
+#   stage 2 py-build     : python:3.14 (gcc 등 빌드 도구 포함) 에서 /opt/venv 에 의존성 설치
+#   stage 3 final        : python:3.14-slim, venv + 소스만 복사, UID 10001 로 실행
+###################################################
+
+########## stage 1: client-build ##########
+FROM node:22-slim AS client-build
+WORKDIR /usr/local/app
+COPY client/package.json client/package-lock.json ./
+COPY .npmrc .
+RUN npm ci
+COPY client/.eslintrc.cjs client/index.html client/vite.config.ts ./
+COPY client/tsconfig.json client/tsconfig.app.json client/tsconfig.node.json ./
+COPY client/copy-build.js ./
+COPY client/public ./public
+COPY client/src ./src
+RUN npx tsc -b && npx vite build
+
+########## stage 2: py-build (컴파일러 · 빌드 도구는 이 단계에만) ##########
+FROM python:3.14 AS py-build
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+COPY backend/requirements.txt /tmp/requirements.txt
+RUN pip install --upgrade pip setuptools && pip install -r /tmp/requirements.txt
+
+########## stage 3: final (slim, non-root) ##########
+FROM python:3.14-slim AS final
+LABEL org.opencontainers.image.source="https://github.com/woo1956/todo-final-20211678" \
+      student-id="20211678"
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    SQLITE_DB_LOCATION=/data/todo.db
+RUN groupadd --system --gid 10001 app && \
+    useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app && \
+    mkdir -p /data && chown 10001:10001 /data
+WORKDIR /usr/local/app
+COPY --from=py-build /opt/venv /opt/venv
+COPY backend/src ./src
+COPY --from=client-build /usr/local/app/dist ./src/static
+USER 10001:10001
+EXPOSE 3000
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3000/api/greeting', timeout=3).status == 200 else 1)"]
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "3000"]
